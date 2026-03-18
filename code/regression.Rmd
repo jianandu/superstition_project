@@ -1,0 +1,475 @@
+---
+title: "regression"
+output: pdf_document
+date: "2026-03-18"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+rm(list = ls())
+library(readxl)
+library(dplyr)
+library(lubridate)
+library(fixest)
+
+path_province <- "D:/学术/良辰吉日/panel data/province_day_panel_1949_2020.xlsx"
+path_province_uncleaned <- "D:/学术/良辰吉日/未去重/province_day_panel_1949_2020.xlsx"
+
+```
+
+
+```{r}
+df_province <- read_excel(path_province)
+
+df_province <- df_province %>%
+  mutate(
+    date = as.Date(date),
+    yearweek = paste0(
+      format(date, "%Y"),
+      "-W",
+      sprintf("%02d", as.integer(format(date, "%V")))
+    ),
+    weekday = as.integer(format(date, "%u")),   # 1=Mon ... 7=Sun
+    dom = as.integer(format(date, "%d")),       # day of month: 1–31
+
+    province = as.factor(.data[["省"]]),
+    ausp = as.integer(.data[["是否为破土吉日"]]),
+    inausp = as.integer(.data[["是否为破土忌日"]]),
+    y = as.numeric(construction_events)
+  )
+
+
+
+```
+
+# Baseline Model
+
+## Lucky Dates
+
+
+```{r}
+m_province_full <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province,
+  cluster = ~ province + date
+)
+
+summary(m_province_full)
+
+etable(m_province_full, dict = c(ausp = "Auspicious day"))
+
+```
+
+
+
+## unLucky Dates
+
+```{r}
+m_province_inausp <- feols(
+  y ~ inausp | province + yearweek + weekday + dom,
+  data = df_province,
+  cluster = ~ province + date
+)
+
+summary(m_province_inausp)
+
+etable(m_province_inausp, dict = c(ausp = "inauspicious day"))
+```
+
+
+
+## Deduplicated vs. Duplicated Results
+
+```{r}
+df_province_uncleaned <- read_excel(path_province_uncleaned)
+
+df_province_uncleaned <- df_province_uncleaned %>%
+  mutate(
+    date = as.Date(date),
+    yearweek = paste0(
+      format(date, "%Y"),
+      "-W",
+      sprintf("%02d", as.integer(format(date, "%V")))
+    ),
+    weekday = as.integer(format(date, "%u")),   # 1=Mon ... 7=Sun
+    dom = as.integer(format(date, "%d")),       # day of month: 1–31
+
+    province = as.factor(.data[["省"]]),
+    ausp = as.integer(.data[["是否为破土吉日"]]),
+    y = as.numeric(construction_events)
+  )
+
+
+```
+
+
+
+```{r}
+m_province_full_uncleaned <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_uncleaned,
+  cluster = ~ province + date
+)
+
+summary(m_province_full_uncleaned)
+
+etable(m_province_full, m_province_full_uncleaned, 
+         headers = c("Cleaned Results", "Uncleaned Results"),
+       dict = c(ausp = "Auspicious day"))
+```
+
+
+# Heterogeneous Results
+
+## Temporal Variation
+
+### Pre vs. Post Reform
+```{r}
+
+df_province_2 <- df_province %>%
+  mutate(
+    date = as.Date(date),
+    yearweek = paste0(
+      format(date, "%Y"),
+      "-W",
+      sprintf("%02d", as.integer(format(date, "%V")))
+    ),
+    weekday = as.integer(format(date, "%u")),
+    dom = as.integer(format(date, "%d")),
+    year = as.integer(format(date, "%Y")),
+
+    province = as.factor(.data[["省"]]),
+    ausp = as.integer(.data[["是否为破土吉日"]]),
+    y = as.numeric(construction_events)
+  )
+
+m_province_pre <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_2 %>% filter(year <= 1978),
+  cluster = ~ province + date
+)
+
+m_province_post <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_2 %>% filter(year >= 1979),
+  cluster = ~ province + date
+)
+
+summary(m_province_pre)
+summary(m_province_post)
+
+etable(
+  m_province_pre, m_province_post,
+  dict = c(ausp = "Auspicious day")
+)
+
+
+```
+
+### By Time
+```{r}
+df_province_3 <- df_province %>%
+  mutate(
+    year = as.integer(format(date, "%Y")),
+    decade = case_when(
+      year >= 1978 & year <= 1989 ~ "1978–1989",
+      year >= 1990 & year <= 1999 ~ "1990–1999",
+      year >= 2000 & year <= 2010 ~ "2000–2010",
+      year >= 2011 & year <= 2020 ~ "2011–2020",
+      TRUE ~ NA_character_
+    ),
+    decade = factor(
+      decade,
+      levels = c("1978–1989", "1990–1999", "2000–2010", "2011–2020")
+    )
+  ) %>%
+  filter(!is.na(decade))
+
+```
+
+
+
+```{r}
+m_78_89 <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_3 %>% filter(decade == "1978–1989"),
+  cluster = ~ province
+)
+
+m_90_99 <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_3 %>% filter(decade == "1990–1999"),
+  cluster = ~ province
+)
+
+m_00_10 <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_3 %>% filter(decade == "2000–2010"),
+  cluster = ~ province
+)
+
+m_11_20 <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_3 %>% filter(decade == "2011–2020"),
+  cluster = ~ province
+)
+
+etable(
+  m_78_89, m_90_99, m_00_10, m_11_20,
+  dict = c(ausp = "Auspicious day"),
+  headers = c("1978–1989", "1990–1999", "2000–2010", "2011–2020")
+)
+
+```
+
+
+## Leadership Variation
+
+```{r}
+df_province_4 <- df_province %>%
+  mutate(
+    year = as.integer(format(date, "%Y")),
+    regime = case_when(
+      year >= 1978 & year <= 1989 ~ "邓小平",
+      year >= 1990 & year <= 2002 ~ "江泽民",
+      year >= 2003 & year <= 2012 ~ "胡锦涛",
+      year >= 2013 & year <= 2020 ~ "习近平",
+      TRUE ~ NA_character_
+    ),
+    regime = factor(
+      regime,
+      levels = c("邓小平", "江泽民", "胡锦涛", "习近平")
+    )
+  ) %>%
+  filter(!is.na(regime))
+
+```
+
+
+
+```{r}
+m_deng <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_4 %>% filter(regime == "邓小平"),
+  cluster = ~ province
+)
+
+m_jiang <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_4 %>% filter(regime == "江泽民"),
+  cluster = ~ province
+)
+
+m_hu <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_4 %>% filter(regime == "胡锦涛"),
+  cluster = ~ province
+)
+
+m_xi <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_4 %>% filter(regime == "习近平"),
+  cluster = ~ province
+)
+
+etable(
+  m_deng, m_jiang, m_hu, m_xi,
+  dict = c(ausp = "Auspicious day"),
+  headers = c("邓小平", "江泽民", "胡锦涛", "习近平")
+)
+
+```
+
+
+## Regional Variation
+### South vs. North
+
+```{r}
+library(dplyr)
+library(fixest)
+
+south_prov <- c(
+  "上海市","江苏省","浙江省","安徽省","福建省","江西省",
+  "湖北省","湖南省","广东省","广西省","海南省",
+  "重庆市","四川省","贵州省","云南省","西藏自治区"
+)
+
+df_province_2 <- df_province %>%
+  mutate(
+    province = as.character(province),
+    south = ifelse(province %in% south_prov, 1L, 0L)
+  )
+
+```
+
+
+
+```{r}
+m_north <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_2 %>% filter(south == 0),
+  cluster = ~ province + date
+)
+
+m_south <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_2 %>% filter(south == 1),
+  cluster = ~ province + date
+)
+
+etable(m_north, m_south, dict = c(ausp = "Auspicious day"))
+
+```
+
+### Southeastern vs. the Rest
+
+```{r}
+
+se_prov <- c(
+  "上海市","江苏省","浙江省"
+)
+
+df_province_2 <- df_province %>%
+  mutate(
+    province = as.factor(.data[["省"]]),
+    se = ifelse(province %in% se_prov, 1L, 0L)
+  )
+
+
+```
+
+
+```{r}
+m_nonse <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_2 %>% filter(se == 0),
+  cluster = ~ province + date
+)
+
+m_se <- feols(
+  y ~ ausp | province + yearweek + weekday + dom,
+  data = df_province_2 %>% filter(se == 1),
+  cluster = ~ province + date
+)
+
+etable(m_nonse, m_se, dict = c(ausp = "Auspicious day"))
+```
+
+## Construction Type Variation
+
+```{r}
+df_province <- df_province %>%
+  rename(
+
+    pl_transport_infra = `pl_交通基建`,
+    pl_public_service  = `pl_公共服务设施`,
+    pl_other           = `pl_其他/不确定`,
+    pl_industrial_park = `pl_工业制造/园区`,
+    pl_real_estate     = `pl_房地产/住宅/商业`,
+    pl_water_env       = `pl_水利环保`,
+    pl_energy_power    = `pl_能源电力`
+  )
+
+# =====================================================
+# 3. panel data
+# =====================================================
+df_province <- df_province %>%
+  mutate(
+
+    # ---------- date ----------
+    date = as.Date(date),
+
+    year = as.integer(format(date, "%Y")),
+
+    yearweek = paste0(
+      format(date, "%Y"),
+      "-W",
+      sprintf("%02d", as.integer(format(date, "%V")))
+    ),
+
+    weekday = as.integer(format(date, "%u")),
+    dom = as.integer(format(date, "%d")),
+
+    # ---------- panel ----------
+    province = as.factor(province),
+
+    # ---------- core vars ----------
+    ausp = as.integer(ausp),
+
+    # 因变量：当天建设数量
+    y = as.numeric(construction_events)
+  )
+
+```
+
+
+```{r}
+library(stringr)
+
+# =====================================================
+# 4.  project type
+# =====================================================
+label_vars <- grep("^pl_", names(df_province), value = TRUE)
+
+print(label_vars)
+
+# =====================================================
+# 5. regression
+# =====================================================
+results <- lapply(label_vars, function(v){
+
+  feols(
+    as.formula(
+      paste0(
+        v,
+        " ~ ausp | province + yearweek + weekday + dom"
+      )
+    ),
+    data = df_province,
+    cluster = ~province
+  )
+
+})
+
+names(results) <- label_vars
+
+# =====================================================
+# 6. results
+# =====================================================
+coef_table <- data.frame(
+  project_type = label_vars,
+  beta = sapply(results, function(x) coef(x)["ausp"]),
+  se   = sapply(results, function(x) se(x)["ausp"]),
+  pval = sapply(results, function(x) pvalue(x)["ausp"])
+)
+
+print(coef_table)
+
+# =====================================================
+# 7. rename
+# =====================================================
+coef_table <- coef_table %>%
+  mutate(
+    project_type = str_remove(project_type, "pl_"),
+    low  = beta - 1.96 * se,
+    high = beta + 1.96 * se
+  )
+
+# =====================================================
+# 8. heterogeneoity table
+# =====================================================
+ggplot(coef_table,
+       aes(x = reorder(project_type, beta), y = beta)) +
+  geom_point(size = 3) +
+  geom_errorbar(aes(ymin = low, ymax = high), width = 0) +
+  coord_flip() +
+  theme_minimal(base_size = 14) +
+  labs(
+    x = "",
+    y = "",
+  )
+```
+

@@ -1,0 +1,222 @@
+---
+title: "figures and tables"
+output: pdf_document
+date: "2026-03-18"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+
+```{r}
+rm(list = ls())
+library(readxl)
+library(dplyr)
+library(lubridate)
+library(fixest)
+
+path_province <- "D:/学术/良辰吉日/panel data/province_day_panel_1949_2020.xlsx"
+
+data <- read_excel(path_province)
+
+```
+
+
+# Figures:
+
+## Figure 4: Yearly Trend of Construction Events
+
+```{r}
+data <- data %>%
+  mutate(date = as.Date(date))
+
+data <- data %>%
+  mutate(year = year(date))
+
+yearly_trend <- data %>%
+  group_by(year) %>%
+  summarise(total_construction_events = sum(construction_events, na.rm = TRUE))
+
+ggplot(yearly_trend, aes(x = year, y = total_construction_events)) +
+  geom_line(size = 1) +
+  geom_point() +
+  labs(
+    x = "Year",
+    y = "Number of Construction Events"
+  ) +
+  theme_minimal(base_size = 14)
+```
+
+
+## Figure 5: Contruction Counts by Province
+
+
+```{r}
+data <- data %>%
+  mutate(
+    Province = recode(省,
+      "北京市" = "Beijing",
+      "天津市" = "Tianjin",
+      "上海市" = "Shanghai",
+      "重庆市" = "Chongqing",
+      "河北省" = "Hebei",
+      "山西省" = "Shanxi",
+      "辽宁省" = "Liaoning",
+      "吉林省" = "Jilin",
+      "黑龙江省" = "Heilongjiang",
+      "江苏省" = "Jiangsu",
+      "浙江省" = "Zhejiang",
+      "安徽省" = "Anhui",
+      "福建省" = "Fujian",
+      "江西省" = "Jiangxi",
+      "山东省" = "Shandong",
+      "河南省" = "Henan",
+      "湖北省" = "Hubei",
+      "湖南省" = "Hunan",
+      "广东省" = "Guangdong",
+      "海南省" = "Hainan",
+      "四川省" = "Sichuan",
+      "贵州省" = "Guizhou",
+      "云南省" = "Yunnan",
+      "陕西省" = "Shaanxi",
+      "甘肃省" = "Gansu",
+      "青海省" = "Qinghai",
+      "台湾省" = "Taiwan",
+      "内蒙古自治区" = "Inner Mongolia",
+      "广西壮族自治区" = "Guangxi",
+      "西藏自治区" = "Tibet",
+      "宁夏回族自治区" = "Ningxia",
+      "新疆维吾尔自治区" = "Xinjiang",
+      "香港特别行政区" = "Hong Kong",
+      "澳门特别行政区" = "Macau"
+    )
+  )
+
+```
+
+
+```{r}
+province_summary <- data %>%
+  group_by(Province) %>%
+  summarise(
+    total_construction_events = sum(construction_events, na.rm = TRUE)
+  ) %>%
+  arrange(desc(total_construction_events))
+
+
+```
+
+
+```{r}
+ggplot(province_summary,
+       aes(x = reorder(Province, total_construction_events),
+           y = total_construction_events)) +
+  geom_col() +
+  coord_flip() +
+  labs(
+    x = "Province",
+    y = "Total Construction Events"
+  ) +
+  theme_bw() +
+  theme(panel.grid = element_blank())
+
+
+```
+
+
+## Figure 6: Subset of Construction Events Distribution
+
+```{r}
+
+# =====================================================
+# 2. 重命名中文列（核心一步）
+# =====================================================
+data <- data %>%
+  rename(
+    province = `省`,
+    ausp = `是否为破土吉日`,
+
+    pl_transport_infra = `pl_交通基建`,
+    pl_public_service  = `pl_公共服务设施`,
+    pl_other           = `pl_其他/不确定`,
+    pl_industrial_park = `pl_工业制造/园区`,
+    pl_real_estate     = `pl_房地产/住宅/商业`,
+    pl_water_env       = `pl_水利环保`,
+    pl_energy_power    = `pl_能源电力`
+  )
+
+# =====================================================
+# 3. 构造面板变量
+# =====================================================
+data <- data %>%
+  mutate(
+
+    # ---------- date ----------
+    date = as.Date(date),
+
+    year = as.integer(format(date, "%Y")),
+
+    yearweek = paste0(
+      format(date, "%Y"),
+      "-W",
+      sprintf("%02d", as.integer(format(date, "%V")))
+    ),
+
+    weekday = as.integer(format(date, "%u")),
+    dom = as.integer(format(date, "%d")),
+
+    # ---------- panel ----------
+    province = as.factor(province),
+
+    # ---------- core vars ----------
+    ausp = as.integer(ausp),
+
+    # 因变量：当天建设数量
+    y = as.numeric(construction_events)
+  )
+```
+
+
+
+
+```{r}
+data_label <- data %>%
+  select(
+    pl_transport_infra,
+    pl_public_service,
+    pl_other,
+    pl_industrial_park,
+    pl_real_estate,
+    pl_water_env,
+    pl_energy_power
+  ) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "label",
+    values_to = "count"
+  )
+
+# =================================
+# 2. 统计各label总量
+# =================================
+label_dist <- data_label %>%
+  group_by(label) %>%
+  summarise(total = sum(count, na.rm = TRUE)) %>%
+  arrange(desc(total))
+
+# =================================
+# 3. 画图
+# =================================
+ggplot(label_dist, aes(x = reorder(label, total), y = total)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    x = "Construction Type",
+    y = "Total Events",
+  ) +
+  theme_minimal()
+```
+
+# Tables:
